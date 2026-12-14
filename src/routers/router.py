@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Cookie, Depends, Response, status
+from fastapi import APIRouter, Cookie, Depends, Request, Response, status
 from sqlalchemy.orm import Session
 
 from src.models.models import (
@@ -16,14 +16,10 @@ from src.repositories.repository import UserRepository
 from src.services.service import UserService
 from src.settings import settings
 from src.utils.custom_exception import NotAuthenticatedException
-
+from src.utils.ratelimit import limiter
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
-
-# Errors are turned into JSON by the global handlers in main.py,
-# so the routes do not need their own try/except blocks.
-
 
 def get_service(db: Session = Depends(get_db)) -> UserService:
     return UserService(UserRepository(db))
@@ -37,13 +33,17 @@ def get_token(
     return token
 
 
+# slowapi needs a parameter named "request" (type Request) on every limited
+# route, and @limiter.limit must sit BELOW @router.post.
 @router.post(
     "/register",
     response_model=RegisterResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new user",
 )
+@limiter.limit("3/minute")
 def register(
+    request: Request,
     data: RegisterRequest,
     service: UserService = Depends(get_service),
 ) -> RegisterResponse:
@@ -57,7 +57,9 @@ def register(
     status_code=status.HTTP_200_OK,
     summary="Login with username or email",
 )
+@limiter.limit("5/minute")
 def login(
+    request: Request,
     data: LoginRequest,
     response: Response,
     service: UserService = Depends(get_service),
